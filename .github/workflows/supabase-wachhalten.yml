@@ -1,0 +1,41 @@
+# Hält das Supabase-Projekt wach: Im kostenlosen Tarif pausiert Supabase ein
+# Projekt, wenn es länger nicht benutzt wird. Dieser Auftrag fragt deshalb zweimal
+# pro Woche kurz die Datenbank an (nur lesen, ändert nichts).
+# Schlägt die Anfrage fehl (z.B. weil das Projekt doch pausiert ist), wird der Lauf
+# rot und GitHub schickt eine E-Mail - dann in Supabase "Restore project" klicken.
+# Adresse und öffentlicher Schlüssel kommen aus frontend/config.js (beides ist ohnehin
+# in der App sichtbar, kein Geheimnis).
+name: Supabase wachhalten
+
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'   # Montag und Donnerstag, 06:17 UTC
+  workflow_dispatch:         # von Hand starten: Actions -> Supabase wachhalten -> Run workflow
+
+permissions:
+  contents: read
+
+jobs:
+  anfragen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: frontend/config.js
+          sparse-checkout-cone-mode: false
+      - name: Datenbank kurz anfragen
+        run: |
+          URL=$(grep -oE "SUPABASE_URL: *'[^']+'" frontend/config.js | sed -E "s/.*'(.*)'/\1/")
+          KEY=$(grep -oE "SUPABASE_ANON_KEY: *'[^']+'" frontend/config.js | sed -E "s/.*'(.*)'/\1/")
+          test -n "$URL" && test -n "$KEY" || { echo "Adresse oder Schlüssel in config.js nicht gefunden"; exit 1; }
+          for versuch in 1 2 3; do
+            code=$(curl -s -o antwort.txt -w '%{http_code}' --max-time 30 \
+              -H "apikey: $KEY" "$URL/rest/v1/betrieb?select=id&limit=1" || echo 000)
+            echo "Versuch $versuch: HTTP $code"
+            if [ "$code" = "200" ]; then echo "Supabase ist wach."; exit 0; fi
+            sleep 20
+          done
+          echo "Supabase antwortet nicht. Ist das Projekt pausiert? -> supabase.com -> Projekt -> Restore project"
+          head -c 300 antwort.txt; echo
+          exit 1
