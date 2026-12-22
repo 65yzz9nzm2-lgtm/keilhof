@@ -30,12 +30,13 @@ jobs:
           KEY=$(grep -oE "SUPABASE_ANON_KEY: *'[^']+'" frontend/config.js | sed -E "s/.*'(.*)'/\1/")
           test -n "$URL" && test -n "$KEY" || { echo "Adresse oder Schlüssel in config.js nicht gefunden"; exit 1; }
           for versuch in 1 2 3; do
-            code=$(curl -s -o antwort.txt -w '%{http_code}' --max-time 30 \
-              -H "apikey: $KEY" "$URL/rest/v1/betrieb?select=id&limit=1" || echo 000)
-            echo "Versuch $versuch: HTTP $code"
+            code=$(curl -sS -o antwort.txt -w '%{http_code}' --max-time 30 \
+              -H "apikey: $KEY" "$URL/rest/v1/betrieb?select=id&limit=1" 2>fehler.txt) || true
+            echo "Versuch $versuch: HTTP ${code:-000} $(cat fehler.txt 2>/dev/null)"
             if [ "$code" = "200" ]; then echo "Supabase ist wach."; exit 0; fi
             sleep 20
           done
+          echo "DNS: $(getent hosts "${URL#https://}" || echo 'Name nicht auflösbar')"
           echo "Supabase antwortet nicht. Ist das Projekt pausiert? -> supabase.com -> Projekt -> Restore project"
           head -c 300 antwort.txt; echo
           exit 1
