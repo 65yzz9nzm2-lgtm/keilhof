@@ -1,6 +1,8 @@
 # Hält das Supabase-Projekt wach: Im kostenlosen Tarif pausiert Supabase ein
-# Projekt, wenn es länger nicht benutzt wird. Dieser Auftrag fragt deshalb zweimal
-# pro Woche kurz die Datenbank an (nur lesen, ändert nichts).
+# Projekt, wenn es länger nicht benutzt wird. Dieser Auftrag ruft deshalb täglich die
+# Funktion public.wachhalten() auf (backend/NACHTRAG_WACHHALTEN.sql): sie schreibt nur
+# einen Zeitstempel in eine eigene kleine Tabelle - echte Datenbank-Arbeit, damit es
+# als Nutzung zählt. Eine Garantie gegen das Pausieren gibt es im kostenlosen Tarif nicht.
 # Schlägt die Anfrage fehl (z.B. weil das Projekt doch pausiert ist), wird der Lauf
 # rot und GitHub schickt eine E-Mail - dann in Supabase "Restore project" klicken.
 # Adresse und öffentlicher Schlüssel kommen aus frontend/config.js (beides ist ohnehin
@@ -9,7 +11,7 @@ name: Supabase wachhalten
 
 on:
   schedule:
-    - cron: '17 6 * * 1,4'   # Montag und Donnerstag, 06:17 UTC
+    - cron: '17 6 * * *'     # täglich, 06:17 UTC
   workflow_dispatch:         # von Hand starten: Actions -> Supabase wachhalten -> Run workflow
 
 permissions:
@@ -30,10 +32,15 @@ jobs:
           KEY=$(grep -oE "SUPABASE_ANON_KEY: *'[^']+'" frontend/config.js | sed -E "s/.*'(.*)'/\1/")
           test -n "$URL" && test -n "$KEY" || { echo "Adresse oder Schlüssel in config.js nicht gefunden"; exit 1; }
           for versuch in 1 2 3; do
-            code=$(curl -sS -o antwort.txt -w '%{http_code}' --max-time 30 \
-              -H "apikey: $KEY" "$URL/rest/v1/betrieb?select=id&limit=1" 2>fehler.txt) || true
-            echo "Versuch $versuch: HTTP ${code:-000} $(cat fehler.txt 2>/dev/null)"
-            if [ "$code" = "200" ]; then echo "Supabase ist wach."; exit 0; fi
+            code=$(curl -sS -o antwort.txt -w '%{http_code}' --max-time 30 -X POST \
+              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}' \
+              "$URL/rest/v1/rpc/wachhalten" 2>fehler.txt) || true
+            echo "Versuch $versuch: HTTP ${code:-000} $(cat fehler.txt 2>/dev/null) $(head -c 100 antwort.txt 2>/dev/null)"
+            if [ "$code" = "200" ]; then echo "Supabase ist wach (Zeitstempel geschrieben)."; exit 0; fi
+            if [ "$code" = "404" ]; then
+              echo "Funktion wachhalten() fehlt noch -> backend/NACHTRAG_WACHHALTEN.sql im SQL Editor ausführen."
+              exit 1
+            fi
             sleep 20
           done
           echo "DNS: $(getent hosts "${URL#https://}" || echo 'Name nicht auflösbar')"

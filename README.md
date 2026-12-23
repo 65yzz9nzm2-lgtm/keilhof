@@ -77,4 +77,6 @@ backend/
                      freigeschaltete Nutzer (beide nur nötig, wenn KEILHOF_SETUP.sql vor
                      dem 13.11.2026 ausgeführt wurde; Reihenfolge 1, dann 2)
   FIX_DATEIEN_SCHUETZEN.sql  überholt durch NACHTRAG_DATEIEN_PRIVAT.sql
+  NACHTRAG_WACHHALTEN.sql    Funktion für den täglichen GitHub-Auftrag "Supabase wachhalten"
+                     (verhindert meist das Pausieren im kostenlosen Tarif)
 ```
